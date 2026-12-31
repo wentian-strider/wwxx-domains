@@ -1,0 +1,45 @@
+name: sync-occupied
+# Daily sync of production occupied two-char names (names only, no user data)
+# to the occupied-data branch (main is branch-protected and Actions cannot
+# open PRs here), so collision提示 works even if the live fetch fails.
+# validate-claim fetches: live endpoint -> occupied-data branch -> repo copy.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sync-occupied
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch occupied names and push to occupied-data branch
+        run: |
+          python3 - <<'PYEOF'
+          import json, urllib.request
+          req = urllib.request.Request(
+              "https://dns.wwxx.uk/api/github-claim/occupied",
+              headers={"User-Agent": "wwxx-claim-bot"})
+          with urllib.request.urlopen(req, timeout=20) as r:
+              data = json.loads(r.read())
+          assert data.get("ok") and isinstance(data.get("occupied"), dict), data
+          # sanity: never shrink to empty (protect against a bad response)
+          total = sum(len(v) for v in data["occupied"].values())
+          assert total >= 10, f"suspicious occupied total {total}"
+          out = {"occupied": {k: sorted(v) for k, v in sorted(data["occupied"].items())},
+                 "note": "two-char names already taken per suffix; names only, synced daily from production"}
+          with open("occupied.json", "w") as f:
+              json.dump(out, f, ensure_ascii=False, indent=1, sort_keys=True)
+              f.write("\n")
+          print("occupied total", total)
+          PYEOF
+          git config user.name "wwxx-claim-bot"
+          git config user.email "actions@github.com"
+          git checkout -B occupied-data
+          git add occupied.json
+          git commit -m "sync occupied two-char names" || { echo "no change"; exit 0; }
+          git push -f origin occupied-data

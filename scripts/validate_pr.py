@@ -42,6 +42,8 @@ def main():
     ap.add_argument("--changed-file", action="append", default=[])
     ap.add_argument("--account-age-days", type=int, default=-1)
     ap.add_argument("--existing-claims", default="")
+    ap.add_argument("--occupied", default="",
+                    help="occupied.json from production (names only, per suffix)")
     a = ap.parse_args()
 
     if len(a.changed_file) != 1:
@@ -95,14 +97,27 @@ def main():
     if data["agree_rules"] is not True:
         return reject("agree_rules must be true")
 
+    # Collision first (before account-age tiers): production occupied names
+    # (lottery/gift/site grants included, synced daily + fetched live by the
+    # workflow) and already-merged GitHub claims. Server rechecks atomically.
+    if a.occupied and os.path.exists(a.occupied):
+        try:
+            occ = json.load(open(a.occupied))
+            taken = occ.get("occupied", occ) if isinstance(occ, dict) else {}
+            if name in (taken.get(suffix) or []):
+                return reject(f"name already taken: {name}.{suffix} 已被占用，"
+                              "请换一个未被占用的两字名字重新提交")
+        except Exception:
+            pass  # unreadable list: merged-claims check + server still guard
     # One lifetime GitHub-channel 2-char per github_id (server rechecks atomically)
     if a.existing_claims and os.path.exists(a.existing_claims):
         claims = json.load(open(a.existing_claims))
         for c in claims:
+            if c.get("domain") == name and c.get("suffix") == suffix:
+                return reject(f"name already taken: {name}.{suffix} 已被占用，"
+                              "请换一个未被占用的两字名字重新提交")
             if c.get("github_id") == a.author_id:
                 return reject("already claimed a 2-char via GitHub")
-            if c.get("domain") == name and c.get("suffix") == suffix:
-                return reject("name already claimed")
 
     # Account-age tiers: anti sockpuppet without shutting out real new devs
     if 0 <= a.account_age_days < 30:

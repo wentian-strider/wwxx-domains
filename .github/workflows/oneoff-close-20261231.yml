@@ -1,0 +1,71 @@
+name: oneoff-close-20261231
+# One-off (2026-12-31): comment + close stale collision PRs #16/#18/#19.
+# Idempotent: already-closed PRs are skipped. Writes .oneoff-result.json
+# as proof, then this workflow is removed in a follow-up commit.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/oneoff-close-20261231.yml"]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: comment and close PRs 16 18 19
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, urllib.error
+          repo, tok = os.environ["REPO"], os.environ["GH_TOKEN"]
+          def api(path, method="GET", body=None):
+              req = urllib.request.Request("https://api.github.com" + path, method=method,
+                  data=json.dumps(body).encode() if body is not None else None,
+                  headers={"Authorization": "Bearer " + tok,
+                           "Accept": "application/vnd.github+json",
+                           "User-Agent": "wwxx-claim-bot"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, json.loads(r.read() or b"{}")
+              except urllib.error.HTTPError as e:
+                  return e.code, {}
+          msgs = {
+            16: "❌ 这个申请无法通过：ai 是保留名，且 wentiana.com 不经 GitHub 通道发放两字域名。"
+                "请在六个免费后缀（wwxx.uk / kk5.uk / kk0.uk / k5k.uk / xmx.lat / baba.lat）里"
+                "换一个未被占用的两字名字重新提交（已占用名单见仓库 occupied.json，先到 "
+                "https://dns.wwxx.uk 查名确认可用）。本 PR 关闭。/ Reserved name and this suffix "
+                "is not issued via GitHub; please pick another name and open a new PR.",
+            18: "❌ 这个名字已被占用：ml.wwxx.uk 已通过 GitHub 通道发放给先到申请人。"
+                "请换一个未被占用的两字名字重新提交（已占用名单见仓库 occupied.json，先到 "
+                "https://dns.wwxx.uk 查名确认可用；终身限领 1 个）。本 PR 关闭。"
+                "/ Name already taken; please pick another two-char name and open a new PR.",
+            19: "❌ 这个申请无法通过：cg.kk5.uk 已发放给原申请人，不能通过改名/改文件的方式变更归属，"
+                "jm.kk5.uk 需以新申请文件 domains/kk5.uk/jm.json 重新提交（若未被占用）。"
+                "请按 README 模板新增申请文件重新提交（已占用名单见仓库 occupied.json）。"
+                "本 PR 关闭。/ Cannot rename an existing claim; please open a new PR adding "
+                "your own claim file.",
+          }
+          result = {}
+          for pr, text in msgs.items():
+              code, info = api(f"/repos/{repo}/pulls/{pr}")
+              state = info.get("state") if isinstance(info, dict) else None
+              if state == "open":
+                  c1, _ = api(f"/repos/{repo}/issues/{pr}/comments", "POST", {"body": text})
+                  c2, _ = api(f"/repos/{repo}/pulls/{pr}", "PATCH", {"state": "closed"})
+                  result[str(pr)] = {"was": state, "comment": c1, "close": c2}
+              else:
+                  result[str(pr)] = {"was": state, "skipped": True}
+              print(pr, result[str(pr)])
+          with open(".oneoff-result.json", "w") as f:
+              json.dump(result, f, indent=1)
+          PYEOF
+          git config user.name "wwxx-claim-bot"
+          git config user.email "actions@github.com"
+          git checkout -b oneoff-result-20261231
+          git add .oneoff-result.json
+          git commit -m "oneoff: close stale collision PRs 16/18/19 (result)" || echo "nothing to commit"
+          git push -f origin oneoff-result-20261231 || echo "push failed"
