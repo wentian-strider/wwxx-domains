@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  pull-requests: write
 concurrency:
   group: sync-occupied
   cancel-in-progress: false
@@ -16,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: fetch occupied names and commit if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PYEOF'
           import json, urllib.request
@@ -36,11 +39,35 @@ jobs:
           print("occupied total", total)
           PYEOF
           if git diff --quiet occupied.json; then
-            echo "no change"
-          else
-            git config user.name "wwxx-claim-bot"
-            git config user.email "actions@github.com"
-            git add occupied.json
-            git commit -m "sync occupied two-char names"
-            git push
+            echo "no change"; exit 0
           fi
+          # main is branch-protected (PR required): branch + PR + merge
+          git config user.name "wwxx-claim-bot"
+          git config user.email "actions@github.com"
+          BR="sync/occupied-$(date +%Y%m%d%H%M%S)"
+          git checkout -b "$BR"
+          git add occupied.json
+          git commit -m "sync occupied two-char names"
+          git push origin "$BR"
+          python3 - "$BR" <<'PYEOF'
+          import json, os, sys, urllib.request, urllib.error
+          repo, tok, br = os.environ["GITHUB_REPOSITORY"], os.environ["GH_TOKEN"], sys.argv[1]
+          def api(path, method="GET", body=None):
+              req = urllib.request.Request("https://api.github.com" + path, method=method,
+                  data=json.dumps(body).encode() if body is not None else None,
+                  headers={"Authorization": "Bearer " + tok,
+                           "Accept": "application/vnd.github+json",
+                           "User-Agent": "wwxx-claim-bot"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, json.loads(r.read() or b"{}")
+              except urllib.error.HTTPError as e:
+                  return e.code, {}
+          code, pr = api(f"/repos/{repo}/pulls", "POST",
+                         {"title": "sync occupied two-char names", "head": br, "base": "main"})
+          print("create PR", code, pr.get("number"))
+          if code in (200, 201) and pr.get("number"):
+              code, _ = api(f"/repos/{repo}/pulls/{pr['number']}/merge", "PUT",
+                            {"merge_method": "squash"})
+              print("merge", code)
+          PYEOF

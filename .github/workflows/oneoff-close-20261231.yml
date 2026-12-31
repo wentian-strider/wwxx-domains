@@ -65,6 +65,7 @@ jobs:
           PYEOF
           git config user.name "wwxx-claim-bot"
           git config user.email "actions@github.com"
+          git checkout -b oneoff-result-20261231
           git add .oneoff-result.json
           git commit -m "oneoff: close stale collision PRs 16/18/19 (result)" || echo "nothing to commit"
-          git push || echo "push failed"
+          git push -f origin oneoff-result-20261231 || echo "push failed"
