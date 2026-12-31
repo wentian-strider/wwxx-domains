@@ -69,17 +69,19 @@ jobs:
           # production occupied 2-char names (names only): live fetch, repo
           # occupied.json (daily sync) as fallback so collision提示不依赖单点
           occ_path = "base/occupied.json"
-          try:
-              req = urllib.request.Request(
-                  "https://dns.wwxx.uk/api/github-claim/occupied",
-                  headers={"User-Agent": "wwxx-claim-bot"})
-              with urllib.request.urlopen(req, timeout=15) as r:
-                  data = json.loads(r.read())
-              if data.get("ok") and isinstance(data.get("occupied"), dict):
-                  json.dump(data, open("/tmp/occupied.json", "w"))
-                  occ_path = "/tmp/occupied.json"
-          except Exception as e:
-              print("occupied live fetch failed, repo copy used:", e)
+          for url in ("https://dns.wwxx.uk/api/github-claim/occupied",
+                      f"https://raw.githubusercontent.com/{repo}/occupied-data/occupied.json"):
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "wwxx-claim-bot"})
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      data = json.loads(r.read())
+                  if isinstance(data.get("occupied"), dict) and \
+                          sum(len(v) for v in data["occupied"].values()) >= 10:
+                      json.dump(data, open("/tmp/occupied.json", "w"))
+                      occ_path = "/tmp/occupied.json"
+                      break
+              except Exception as e:
+                  print("occupied fetch failed:", url, e)
           _, user = api(f"/users/{os.environ['AUTHOR_LOGIN']}")
           age = -1
           try:
