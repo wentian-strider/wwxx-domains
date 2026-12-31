@@ -66,6 +66,20 @@ jobs:
                       except Exception:
                           pass
           json.dump(claims, open("/tmp/claims.json", "w"))
+          # production occupied 2-char names (names only): live fetch, repo
+          # occupied.json (daily sync) as fallback so collision提示不依赖单点
+          occ_path = "base/occupied.json"
+          try:
+              req = urllib.request.Request(
+                  "https://dns.wwxx.uk/api/github-claim/occupied",
+                  headers={"User-Agent": "wwxx-claim-bot"})
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  data = json.loads(r.read())
+              if data.get("ok") and isinstance(data.get("occupied"), dict):
+                  json.dump(data, open("/tmp/occupied.json", "w"))
+                  occ_path = "/tmp/occupied.json"
+          except Exception as e:
+              print("occupied live fetch failed, repo copy used:", e)
           _, user = api(f"/users/{os.environ['AUTHOR_LOGIN']}")
           age = -1
           try:
@@ -75,7 +89,8 @@ jobs:
               pass
           cmd = [sys.executable, "base/scripts/validate_pr.py", "--root", "/tmp/pr",
                  "--author-id", os.environ["AUTHOR_ID"], "--author-login", os.environ["AUTHOR_LOGIN"],
-                 "--account-age-days", str(age), "--existing-claims", "/tmp/claims.json"]
+                 "--account-age-days", str(age), "--existing-claims", "/tmp/claims.json",
+                 "--occupied", occ_path]
           for f in changed:
               cmd += ["--changed-file", f]
           r = subprocess.run(cmd, capture_output=True, text=True)
@@ -99,7 +114,20 @@ jobs:
           elif r.returncode == 2:
               comment(f"⏳ 校验通过，进入人工审核（GitHub 账号 {age} 天；满 180 天自动合并，30–179 天人工审核）。请耐心等待，勿重复提交。/ Passed validation; manual review (account {age} days).")
           else:
-              comment("❌ 校验未通过：" + (r.stdout.strip()[:300] or "invalid claim") +
-                      "。请按 README 规则修正后重新提交（一个 PR 只申请一个两字域名、github_id 须为本人数字 ID、保留名不发、终身限领 1 个）。")
+              reason = r.stdout.strip()[:300] or "invalid claim"
+              if "already taken" in reason or "已被占用" in reason:
+                  comment("❌ 这个名字已被占用：" + reason +
+                          "。请换一个未被占用的两字名字，重新提交一个新 PR"
+                          "（先到 https://dns.wwxx.uk 查名确认可用；一个 PR 只申请一个、"
+                          "终身限领 1 个）。本 PR 自动关闭。/ Name already taken; "
+                          "please pick another two-char name and open a new PR. "
+                          "This PR is closed automatically.")
+              else:
+                  comment("❌ 校验未通过：" + reason +
+                          "。请按 README 规则修正后重新提交一个新 PR（一个 PR 只申请一个两字域名、"
+                          "github_id 须为本人数字 ID、保留名不发、终身限领 1 个）。"
+                          "本 PR 自动关闭。/ Validation failed; please fix and open a new PR. "
+                          "This PR is closed automatically.")
+              api(f"/repos/{repo}/pulls/{pr}", "PATCH", {"state": "closed"})
               sys.exit(1)
           PYEOF

@@ -1,0 +1,72 @@
+{
+ "note": "two-char names already taken per suffix; names only, synced daily from production",
+ "occupied": {
+  "baba.lat": [
+   "ba",
+   "nb",
+   "sp"
+  ],
+  "k5k.uk": [],
+  "kk0.uk": [
+   "00",
+   "kk"
+  ],
+  "kk5.uk": [
+   "55",
+   "ab",
+   "ai",
+   "cg",
+   "dx",
+   "fc",
+   "ge",
+   "jk",
+   "kk",
+   "ld",
+   "lw",
+   "ok",
+   "ui",
+   "vb",
+   "wu",
+   "ww",
+   "xx",
+   "yg"
+  ],
+  "wwxx.uk": [
+   "66",
+   "77",
+   "ab",
+   "ai",
+   "bl",
+   "cf",
+   "cp",
+   "do",
+   "gb",
+   "gc",
+   "gg",
+   "gv",
+   "he",
+   "hi",
+   "io",
+   "ix",
+   "kb",
+   "kk",
+   "ku",
+   "kv",
+   "ld",
+   "lh",
+   "lu",
+   "mi",
+   "ml",
+   "my",
+   "np",
+   "ww",
+   "wx",
+   "xa",
+   "xx"
+  ],
+  "xmx.lat": [
+   "ww",
+   "yg"
+  ]
+ }
+}
